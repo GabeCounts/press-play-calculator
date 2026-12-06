@@ -1,0 +1,10 @@
+{
+  "name": "Press Play – Pro Tools Start Time Calculator",
+  "short_name": "Press Play",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#101418",
+  "theme_color": "#101418",
+  "icons": [{ "src": "apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }]
+}

@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tests – Pro Tools Start Time Calculator</title>
+<style>
+  body { font: 15px/1.4 monospace; background: #fff; color: #111; margin: 16px; }
+  .pass { color: #0a7a2f; } .fail { color: #b00020; font-weight: bold; }
+  #summary { font-size: 22px; font-weight: bold; margin-bottom: 10px; }
+  iframe { width: 390px; height: 844px; border: 1px solid #999; }
+</style>
+</head>
+<body>
+<div id="summary">Running…</div>
+<ol id="log"></ol>
+<iframe id="app" src="index.html" title="App under test"></iframe>
+<script>
+(function () {
+  "use strict";
+  // tests.html?w=320 runs the page in a narrower phone frame.
+  var w = new URLSearchParams(location.search).get("w");
+  if (w) document.getElementById("app").style.width = parseInt(w, 10) + "px";
+  var pass = 0, fail = 0, log = document.getElementById("log");
+  function check(name, got, want) {
+    var ok = got === want;
+    ok ? pass++ : fail++;
+    var li = document.createElement("li");
+    li.className = ok ? "pass" : "fail";
+    li.textContent = (ok ? "PASS " : "FAIL ") + name + " → " + JSON.stringify(got) + (ok ? "" : " (want " + JSON.stringify(want) + ")");
+    log.appendChild(li);
+  }
+
+  // --- The real page, driven by clicks and typing ---
+  var frame = document.getElementById("app");
+  frame.addEventListener("load", function () {
+    var d = frame.contentDocument;
+    var PTCalc = frame.contentWindow.PTCalc;
+    check("index.html is self-contained (math loaded)", typeof PTCalc, "object");
+    if (!PTCalc) { document.getElementById("summary").textContent = "FAILED: no PTCalc in index.html"; return; }
+    // --- Math (the PTCalc functions inside index.html) ---
+    function calc(hour, ampm, minute, m, s) {
+      var r = PTCalc.calculate({ hour: hour, ampm: ampm, minute: minute, durMin: m, durSec: s });
+      return r.error ? "ERR: " + r.error : r.result.time + (r.result.note ? " (" + r.result.note + ")" : "");
+    }
+    check("4:18 PM − 5:35", calc(4, "PM", 18, "5", "35"), "4:12:25 PM");
+    check("8:48 AM − 5:35", calc(8, "AM", 48, "5", "35"), "8:42:25 AM");
+    check("custom 10:22 AM − 5:35", calc(10, "AM", 22, "5", "35"), "10:16:25 AM");
+    check("custom 12:10 AM − 15:00", calc(12, "AM", 10, "15", "00"), "11:55:00 PM (the previous day)");
+    check("12:18 PM is noon", calc(12, "PM", 18, "0", "30"), "12:17:30 PM");
+    check("crosses noon", calc(12, "PM", 0, "1", "0"), "11:59:00 AM");
+    check("exactly midnight stays same day", calc(12, "AM", 10, "10", "0"), "12:00:00 AM");
+    check("seconds only", calc(4, "PM", 48, "", "45"), "4:47:15 PM");
+    check("long duration", calc(9, "AM", 18, "90", "0"), "7:48:00 AM");
+    check("25h back is previous day", calc(1, "AM", 0, "1500", "0"), "12:00:00 AM (the previous day)");
+    check("over 26h shows 2 days", calc(1, "AM", 0, "1561", "0"), "10:59:00 PM (2 days earlier)");
+    check("seconds 60 rejected", calc(4, "PM", 18, "5", "60"), "ERR: Seconds must be 0 to 59.");
+    check("zero duration rejected", calc(4, "PM", 18, "0", "0"), "ERR: Duration must be longer than zero.");
+    check("blank duration", calc(4, "PM", 18, "", ""), "ERR: Enter the session duration.");
+    check("decimal rejected", calc(4, "PM", 18, "5.5", "0"), "ERR: Minutes must be a whole number.");
+    check("negative rejected", calc(4, "PM", 18, "-5", "0"), "ERR: Minutes must be a whole number.");
+    check("custom minute 60 rejected", calc(4, "PM", 60, "5", "0"), "ERR: Custom minute must be 00 to 59.");
+    check("custom minute 00 ok", calc(4, "PM", 0, "5", "0"), "3:55:00 PM");
+    check("no hour", calc(null, "PM", 18, "5", "0"), "ERR: Choose the hour the session ends.");
+    check("no AM/PM", calc(4, null, 18, "5", "0"), "ERR: Choose AM or PM.");
+
+    function click(groupId, v) { d.querySelector("#" + groupId + ' button[data-v="' + v + '"]').click(); }
+    function type(id, v) { var el = d.getElementById(id); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }
+    function shown() {
+      var day = d.getElementById("day");
+      return d.getElementById("time").textContent + (day.hidden ? "" : " [" + day.textContent + "]");
+    }
+    function fresh() { d.getElementById("clear").click(); }
+
+    check("UI no-script notice hidden when scripts run", d.getElementById("noscript").hidden, true);
+    check("UI 12 hour buttons in the page", d.querySelectorAll("#hours button").length, 12);
+    check("UI starts blank", shown(), "–:––:–– ––");
+    check("UI no button preselected", d.querySelectorAll('button[aria-pressed="true"]').length, 0);
+
+    fresh(); click("hours", 4); click("ampm", "PM"); click("minutes", "18"); type("durMin", "5");
+    check("UI updates as soon as valid (5:00)", shown(), "4:13:00 PM");   // 5:00 is already a valid duration
+    type("durSec", "35");
+    check("UI 4:18 PM − 5:35", shown(), "4:12:25 PM");
+
+    fresh(); click("hours", 8); click("ampm", "AM"); click("minutes", "48"); type("durMin", "5"); type("durSec", "35");
+    check("UI 8:48 AM − 5:35", shown(), "8:42:25 AM");
+
+    fresh(); click("hours", 10); click("ampm", "AM"); click("minutes", "custom"); type("customMin", "22");
+    type("durMin", "5"); type("durSec", "35");
+    check("UI custom 10:22 AM − 5:35", shown(), "10:16:25 AM");
+
+    fresh(); click("hours", 12); click("ampm", "AM"); click("minutes", "custom"); type("customMin", "10");
+    type("durMin", "15"); type("durSec", "00");
+    check("UI custom 12:10 AM − 15:00", shown(), "11:55:00 PM [the previous day]");
+
+    type("durSec", "75");
+    check("UI bad seconds clears result", shown(), "–:––:–– ––");
+    check("UI bad seconds message", d.getElementById("detail").textContent, "Seconds must be 0 to 59.");
+    type("durSec", "5x");
+    check("UI strips non-digits", d.getElementById("durSec").value, "5");
+
+    fresh(); click("hours", 4); click("ampm", "PM"); type("durMin", "5"); type("durSec", "35");
+    check("UI no minute chosen: no answer", shown(), "–:––:–– ––");
+    check("UI no minute chosen: says what's next", d.getElementById("detail").textContent, "Next: Choose the minute the session ends.");
+    check("UI no minute chosen: minute row outlined", d.getElementById("minutes").classList.contains("need"), true);
+    click("minutes", "18");
+    check("UI outline gone once complete", d.querySelectorAll(".need").length, 0);
+    check("UI then answers", shown(), "4:12:25 PM");
+
+    fresh();
+    check("UI fresh page has no outline", d.querySelectorAll(".need").length, 0);
+    check("UI clear resets", shown() + "|" + d.getElementById("durMin").value, "–:––:–– ––|");
+
+    // The answer must be the largest text on the screen.
+    var biggest = 0, biggestEl = null;
+    d.querySelectorAll("body *").forEach(function (el) {
+      if (!el.childNodes.length || !el.textContent.trim()) return;
+      var size = parseFloat(d.defaultView.getComputedStyle(el).fontSize);
+      if (size > biggest) { biggest = size; biggestEl = el; }
+    });
+    check("result is the largest text", biggestEl && biggestEl.id, "time");
+
+    // The answer must fit on one line without spilling out of its card.
+    fresh(); click("hours", 12); click("ampm", "PM"); click("minutes", "48"); type("durMin", "1"); type("durSec", "0");
+    var t = d.getElementById("time");
+    check("widest answer fits its card (" + shown() + ")", t.scrollWidth <= t.clientWidth, true);
+
+    // Leave the 12:10 AM case on screen for the screenshot.
+    click("hours", 12); click("ampm", "AM"); click("minutes", "custom"); type("customMin", "10");
+    type("durMin", "15"); type("durSec", "00");
+
+    var s = document.getElementById("summary");
+    s.textContent = (fail ? "FAILED " : "ALL PASSED ") + pass + " passed, " + fail + " failed";
+    s.className = fail ? "fail" : "pass";
+    document.title = s.textContent;
+  });
+})();
+</script>
+</body>
+</html>
