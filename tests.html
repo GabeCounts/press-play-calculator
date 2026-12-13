@@ -62,6 +62,19 @@
     check("custom minute 00 ok", calc(4, "PM", 0, "5", "0"), "3:55:00 PM");
     check("no hour", calc(null, "PM", 18, "5", "0"), "ERR: Choose the hour the session ends.");
     check("no AM/PM", calc(4, null, 18, "5", "0"), "ERR: Choose AM or PM.");
+    function calcS(hour, ampm, minute, es, m, s) {
+      var r = PTCalc.calculate({ hour: hour, ampm: ampm, minute: minute, endSec: es, durMin: m, durSec: s });
+      return r.error ? "ERR: " + r.error : r.result.time + (r.result.note ? " (" + r.result.note + ")" : "");
+    }
+    check("end seconds 4:18:30 PM − 5:35", calcS(4, "PM", 18, "30", "5", "35"), "4:12:55 PM");
+    check("end seconds blank = :00", calcS(4, "PM", 18, "", "5", "35"), "4:12:25 PM");
+    check("end seconds 00", calcS(4, "PM", 18, "00", "5", "35"), "4:12:25 PM");
+    check("end seconds borrow a minute", calcS(8, "AM", 48, "10", "0", "45"), "8:47:25 AM");
+    check("end seconds 59", calcS(11, "PM", 59, "59", "0", "59"), "11:59:00 PM");
+    check("end seconds across midnight", calcS(12, "AM", 0, "20", "1", "0"), "11:59:20 PM (the previous day)");
+    check("end seconds 60 rejected", calcS(4, "PM", 18, "60", "5", "0"), "ERR: End seconds must be 00 to 59.");
+    check("end seconds decimal rejected", calcS(4, "PM", 18, "3.5", "5", "0"), "ERR: End seconds must be 00 to 59.");
+    check("end shown with seconds", PTCalc.calculate({ hour: 4, ampm: "PM", minute: 18, endSec: "30", durMin: "5", durSec: "35" }).endText, "4:18:30 PM");
 
     function click(groupId, v) { d.querySelector("#" + groupId + ' button[data-v="' + v + '"]').click(); }
     function type(id, v) { var el = d.getElementById(id); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }
@@ -105,6 +118,17 @@
     click("minutes", "18");
     check("UI outline gone once complete", d.querySelectorAll(".need").length, 0);
     check("UI then answers", shown(), "4:12:25 PM");
+    fresh(); click("hours", "4"); click("ampm", "PM"); click("minutes", "18"); type("durMin", "5"); type("durSec", "35");
+    type("endSec", "30");
+    check("UI end seconds 4:18:30 PM − 5:35", shown(), "4:12:55 PM");
+    check("UI end seconds in detail", d.getElementById("detail").textContent, "Ends 4:18:30 PM · runs 5:35");
+    type("endSec", "75");
+    check("UI end seconds 75 clears result", shown(), "–:––:–– ––");
+    check("UI end seconds 75 flagged", d.getElementById("endSec").classList.contains("bad"), true);
+    type("endSec", "");
+    check("UI end seconds blank back to :00", shown(), "4:12:25 PM");
+    type("endSec", "4x"); check("UI end seconds strips non-digits", d.getElementById("endSec").value, "4");
+    fresh(); check("UI clear empties end seconds", d.getElementById("endSec").value, "");
 
     fresh();
     check("UI fresh page has no outline", d.querySelectorAll(".need").length, 0);
